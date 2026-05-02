@@ -58,9 +58,9 @@ canvas{position:fixed;inset:0;display:block}
     hsl(38,78%,64%) 87%,hsl(20,12%,84%) 100%)}
 #flabels{position:absolute;right:46px;top:5%;height:90%}
 .fl{position:absolute;right:0;transform:translateY(50%);
-  display:flex;align-items:center;gap:3px;white-space:nowrap}
-.fl .tk{width:6px;height:1px;border-radius:1px;flex-shrink:0;display:inline-block}
-.fl .lx{font-size:8px;color:rgba(255,255,255,.22);letter-spacing:.02em}
+  display:flex;align-items:center;gap:5px;white-space:nowrap}
+.fl .tk{width:10px;height:1.5px;border-radius:1px;flex-shrink:0;display:inline-block}
+.fl .lx{font-size:12px;font-weight:600;color:rgba(255,255,255,.55);letter-spacing:.04em;font-family:monospace}
 
 .axlabel{position:fixed;z-index:15;pointer-events:none;
   font-size:8.5px;font-style:italic;letter-spacing:.12em;
@@ -519,24 +519,104 @@ function sampleFFT(){
 function rn(a,b){return a+Math.random()*(b-a);}
 function cl(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
 
-function tone(t,f,d,vol,type,vr,vd){
-  const o=actx.createOscillator(),e=actx.createGain();
-  o.type=type||'sine';o.frequency.setValueAtTime(f,t);
-  const at=Math.min(.018,d*.12),rl=Math.min(.045,d*.18);
-  e.gain.setValueAtTime(.0001,t);e.gain.linearRampToValueAtTime(vol,t+at);
-  e.gain.setValueAtTime(vol,t+d-rl);e.gain.linearRampToValueAtTime(.0001,t+d);
-  if(vr>0){const lf=actx.createOscillator(),lg=actx.createGain();
-    lf.frequency.value=vr;lg.gain.value=vd;
-    lf.connect(lg);lg.connect(o.frequency);lf.start(t);lf.stop(t+d+.05);}
-  o.connect(e);e.connect(masterGain);o.start(t);o.stop(t+d+.05);
+/* Shared noise buffer — created once on first use.
+   Used for breath transients that make note onsets sound physical. */
+let _noiseBuf=null;
+function getNoiseBuf(){
+  if(_noiseBuf)return _noiseBuf;
+  _noiseBuf=actx.createBuffer(1,actx.sampleRate*2,actx.sampleRate);
+  const d=_noiseBuf.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  return _noiseBuf;
 }
+
+/* Short filtered noise burst at note onset — mimics air through syrinx */
+function breath(t,f,vol){
+  const src=actx.createBufferSource();
+  src.buffer=getNoiseBuf();
+  const bpf=actx.createBiquadFilter();
+  bpf.type='bandpass';bpf.frequency.value=f;bpf.Q.value=2.5;
+  const g=actx.createGain();
+  g.gain.setValueAtTime(vol*.20,t);
+  g.gain.exponentialRampToValueAtTime(.0001,t+.022);
+  src.connect(bpf);bpf.connect(g);g.connect(masterGain);
+  src.start(t);src.stop(t+.025);
+}
+
+/* Core tone.
+   Real bird vocalisation = oscillator through resonant vocal-tract filter.
+   A bandpass at the note frequency with Q~11 gives the characteristic
+   "whistled" quality. A second oscillator detuned by ~6 cents adds the
+   natural wavering of a live voice. Breath transient on notes > 50ms. */
+function tone(t,f,d,vol,type,vr,vd){
+  const o=actx.createOscillator();
+  const o2=actx.createOscillator();
+  const bpf=actx.createBiquadFilter();
+  const e=actx.createGain();
+
+  o.type=type||'sine';
+  o.frequency.setValueAtTime(f,t);
+  o2.type='sine';
+  o2.frequency.setValueAtTime(f*1.0035,t); // ~6 cents sharp for chorus
+
+  bpf.type='bandpass';
+  bpf.frequency.value=f;
+  bpf.Q.value=11;
+
+  const at=Math.min(.008,d*.10);
+  const rl=Math.min(.016,d*.14);
+  e.gain.setValueAtTime(.0001,t);
+  e.gain.linearRampToValueAtTime(vol,t+at);
+  e.gain.setValueAtTime(vol,t+d-rl);
+  e.gain.linearRampToValueAtTime(.0001,t+d);
+
+  if(vr>0){
+    const lf=actx.createOscillator(),lg=actx.createGain();
+    lf.frequency.value=vr;lg.gain.value=vd;
+    lf.connect(lg);lg.connect(o.frequency);lg.connect(o2.frequency);
+    lf.start(t);lf.stop(t+d+.05);
+  }
+
+  const g2=actx.createGain();g2.gain.value=.28;
+  o.connect(bpf);o2.connect(g2);g2.connect(bpf);
+  bpf.connect(e);e.connect(masterGain);
+  o.start(t);o.stop(t+d+.05);
+  o2.start(t);o2.stop(t+d+.05);
+  if(d>.05)breath(t,f,vol);
+}
+
+/* Frequency glide — bandpass tracks the sweep so resonance follows pitch.
+   This is what makes slurred notes sound like real whistles, not sirens. */
 function swp(t,f0,f1,d,vol){
-  const o=actx.createOscillator(),e=actx.createGain();
-  o.type='sine';o.frequency.setValueAtTime(f0,t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(10,f1),t+d);
-  e.gain.setValueAtTime(.0001,t);e.gain.linearRampToValueAtTime(vol,t+.015);
-  e.gain.setValueAtTime(vol,t+d-.04);e.gain.linearRampToValueAtTime(.0001,t+d);
-  o.connect(e);e.connect(masterGain);o.start(t);o.stop(t+d+.05);
+  const o=actx.createOscillator();
+  const o2=actx.createOscillator();
+  const bpf=actx.createBiquadFilter();
+  const e=actx.createGain();
+
+  const f1s=Math.max(10,f1);
+  o.type='sine';
+  o.frequency.setValueAtTime(f0,t);
+  o.frequency.exponentialRampToValueAtTime(f1s,t+d);
+  o2.type='sine';
+  o2.frequency.setValueAtTime(f0*1.004,t);
+  o2.frequency.exponentialRampToValueAtTime(f1s*1.004,t+d);
+
+  bpf.type='bandpass';
+  bpf.frequency.setValueAtTime(f0,t);
+  bpf.frequency.exponentialRampToValueAtTime(f1s,t+d);
+  bpf.Q.value=9;
+
+  e.gain.setValueAtTime(.0001,t);
+  e.gain.linearRampToValueAtTime(vol,t+.010);
+  e.gain.setValueAtTime(vol,t+d-.018);
+  e.gain.linearRampToValueAtTime(.0001,t+d);
+
+  const g2=actx.createGain();g2.gain.value=.22;
+  o.connect(bpf);o2.connect(g2);g2.connect(bpf);
+  bpf.connect(e);e.connect(masterGain);
+  o.start(t);o.stop(t+d+.05);
+  o2.start(t);o2.stop(t+d+.05);
+  if(d>.05)breath(t,f0,vol);
 }
 
 /* ── Birds ──────────────────────────────────────────────── */
@@ -553,17 +633,38 @@ const BIRDS={
       }
       return n*(nd+ng);
     }},
-  Nightingale:{sci:'Luscinia megarhynchos',xc:'Luscinia+megarhynchos',lo:1000,hi:9000,gap:[.15,.65],
+  Nightingale:{sci:'Luscinia megarhynchos',xc:'Luscinia+megarhynchos',lo:1000,hi:9000,gap:[.15,.55],
     play(t){
-      if(Math.random()>.4){
-        const rate=7+Math.random()*5,cnt=Math.round(rate*(.5+Math.random()*.8));
-        const fb=2200+Math.random()*2000,sp=3000+Math.random()*2500;
+      const r=Math.random();
+      if(r<.28){
+        /* Ascending trill */
+        const rate=8+Math.random()*5,cnt=Math.round(rate*(.5+Math.random()*.7));
+        const fb=2200+Math.random()*1800,sp=2500+Math.random()*2000;
         for(let k=0;k<cnt;k++)
-          tone(t+k/rate,cl(fb+k/cnt*sp,this.lo,this.hi),1/rate*.82,.22,'sine',0,0);
+          tone(t+k/rate,cl(fb+k/cnt*sp,this.lo,this.hi),1/rate*.80,.24,'sine',0,0);
         return cnt/rate;
       }
-      const f0=1800+Math.random()*2500,d=.20+Math.random()*.38;
-      swp(t,f0,cl(f0*(1.2+Math.random()),this.lo,this.hi),d,.30);return d;
+      if(r<.52){
+        /* Rapid repeated motif — the famous burst */
+        const f=3000+Math.random()*2500,rate=12+Math.random()*8;
+        const cnt=Math.round(rate*(.3+Math.random()*.5));
+        for(let k=0;k<cnt;k++){
+          const fk=cl(f+rn(-200,200),this.lo,this.hi);
+          tone(t+k/rate,fk,1/rate*.70,.26,'sine',0,0);
+        }
+        return cnt/rate;
+      }
+      if(r<.72){
+        /* Long descending whistle */
+        const f0=cl(4500+Math.random()*3000,this.lo,this.hi);
+        const f1=cl(f0*(.55+Math.random()*.25),this.lo,this.hi);
+        const d=.25+Math.random()*.35;
+        swp(t,f0,f1,d,.32);return d;
+      }
+      /* Slow ascending warble with vibrato */
+      const f0=1800+Math.random()*1500,d=.30+Math.random()*.40;
+      swp(t,f0,cl(f0*(1.3+Math.random()*.5),this.lo,this.hi),d,.30);
+      return d;
     }},
   Robin:{sci:'Erithacus rubecula',xc:'Erithacus+rubecula',lo:2900,hi:7300,gap:[.28,.80],
     play(t){
@@ -580,14 +681,21 @@ const BIRDS={
     }},
   Wren:{sci:'Troglodytes troglodytes',xc:'Troglodytes+troglodytes',lo:3100,hi:8500,gap:[.38,1.1],
     play(t){
-      const cF=4500+Math.random()*2500,aF=cl(cF*(1.07+Math.random()*.10),this.lo,this.hi);
-      const rate=28+Math.random()*13,cnt=Math.round(rate*(1+Math.random()*1.4));
+      /* Wren: very rapid alternating trill followed by short warble phrase */
+      const cF=4500+Math.random()*2000,aF=cl(cF*(1.06+Math.random()*.08),this.lo,this.hi);
+      const rate=32+Math.random()*10,cnt=Math.round(rate*(0.9+Math.random()*1.2));
       for(let k=0;k<cnt;k++){
         const f=k%2===0?cF:aF;
-        tone(t+k/rate,f,1/rate*.78,.30,'sine',0,0);
-        if(f*1.5<=this.hi)tone(t+k/rate,f*1.5,1/rate*.78,.07,'sine',0,0);
+        const jitter=rn(-.8,.8)/rate; // slight timing irregularity
+        tone(t+k/rate+jitter,f,1/rate*.72,.32,'sine',0,0);
+        /* Faint harmonic gives buzz characteristic of wren */
+        if(f*2<=this.hi)tone(t+k/rate+jitter,f*2,1/rate*.72,.06,'sine',0,0);
       }
-      return cnt/rate;
+      /* Short warble tail */
+      const tail=t+cnt/rate+.04;
+      for(let j=0;j<3;j++)
+        swp(tail+j*.09,cl(cF*rn(.9,1.3),this.lo,this.hi),cl(cF*rn(.7,1.1),this.lo,this.hi),.07,.18);
+      return cnt/rate+.35;
     }},
   'Song Thrush':{sci:'Turdus philomelos',xc:'Turdus+philomelos',lo:1500,hi:8000,gap:[.45,1.1],
     play(t){
@@ -621,14 +729,20 @@ const BIRDS={
       }
       return cnt/rate;
     }},
-  Goldfinch:{sci:'Carduelis carduelis',xc:'Carduelis+carduelis',lo:2000,hi:7000,gap:[.12,.50],
+  Goldfinch:{sci:'Carduelis carduelis',xc:'Carduelis+carduelis',lo:2000,hi:7000,gap:[.12,.45],
     play(t){
-      const rate=28+Math.random()*8,cnt=Math.round(rate*(.4+Math.random()*.8));
-      const bF=3500+Math.random()*2500;
-      for(let k=0;k<cnt;k++)
-        tone(t+k/rate,cl(bF+rn(-700,700),this.lo,this.hi),1/rate*.76,.17,'sine',0,0);
-      const cs=t+cnt/rate+.04;
-      swp(cs,cl(bF*1.08,this.lo,this.hi),this.lo*1.1,.18,.20);return cs+.20-t;
+      /* Liquid chattering: rapid notes with fast FM wobble, then upward sweep */
+      const rate=32+Math.random()*10,cnt=Math.round(rate*(.4+Math.random()*.7));
+      const bF=3500+Math.random()*2000;
+      for(let k=0;k<cnt;k++){
+        const f=cl(bF+rn(-600,600),this.lo,this.hi);
+        /* Fast vibrato at 14 Hz gives the liquid quality */
+        tone(t+k/rate,f,1/rate*.74,.18,'sine',14,f*.028);
+      }
+      /* Characteristic upward sweep at the end */
+      const cs=t+cnt/rate+.03;
+      swp(cs,cl(bF*.9,this.lo,this.hi),cl(bF*1.6,this.lo,this.hi),.16,.22);
+      return cs+.18-t;
     }},
 };
 
