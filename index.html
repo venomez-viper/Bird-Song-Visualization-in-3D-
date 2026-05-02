@@ -117,12 +117,12 @@ canvas{position:fixed;inset:0;display:block}
 'use strict';
 
 const FFT_SIZE    = 2048;
-const MAX_POINTS  = 220;
+const MAX_POINTS  = 420;   // enough for 16-second window at peak spawn rates
 const FREQ_LO     = 400;
 const FREQ_HI     = 12000;
 const WORLD_HALF  = 2.0;
-const PT_LIFE     = 16.0;  // dots live for the full time window
-const TIME_WINDOW = 16.0;  // seconds mapped across the X axis
+const PT_LIFE     = 16.0;
+const TIME_WINDOW = 16.0;
 const PEAK_THRESH = 92;
 const SRATE       = 0.080;
 const BIN_COOLDOWN= 0.45;
@@ -387,7 +387,9 @@ function triggerLine(){
      the actual detected frequency, not a neighbour.
      Among qualifying dots prefer the one with the largest X (spawned latest). */
   const tgtY = fToY(maxHz);
-  const yTol = (WORLD_HALF*2) * 0.05; // 5% of full Y range
+  /* ±1 musical semitone: ratio = 2^(1/12) = 1.0595, so log-ratio = log(1.0595).
+     In world units: yTol = log(1.0595) / LOG_RNG * (WORLD_HALF*2) = 0.070     */
+  const yTol = Math.log(1.0595)/LOG_RNG*(WORLD_HALF*2);
   let bestIdx=-1, bestX=-Infinity;
   for(let i=0;i<MAX_POINTS;i++){
     if(!pool[i].alive) continue;
@@ -509,6 +511,7 @@ function sampleFFT(){
     binLastSpawn[b]=now;
     spawnPoint(hz,v/255);
   }
+  computeHPS();   // find true fundamental via Harmonic Product Spectrum
   triggerLine();
 }
 
@@ -771,23 +774,44 @@ const flC=document.getElementById('flabels');
   flC.appendChild(el);
 });
 
+/* ── Harmonic Product Spectrum — true fundamental detection ──
+   The loudest FFT bin is often a harmonic, not the fundamental.
+   HPS multiplies (in log domain: sums weighted) magnitudes at
+   f, 2f, 3f, 4f, 5f. The true fundamental peaks there even
+   when its own amplitude is lower than its overtones.          */
+let fundHz = 0; // updated each sampleFFT call
+
+function computeHPS(){
+  if(!fftBuf||!actx) return;
+  const BW=actx.sampleRate/FFT_SIZE;
+  const minB=Math.ceil(FREQ_LO/BW);
+  const maxB=Math.floor(FREQ_HI/BW);
+  let bestScore=0, bestHz=0;
+  for(let b=minB;b<=maxB;b++){
+    let score=0;
+    for(let h=1;h<=5;h++){
+      const hb=Math.round(b*h);
+      if(hb<fftBuf.length) score+=fftBuf[hb]*(1/h); // weight: fundamental=1x, 2nd=0.5x…
+    }
+    if(score>bestScore){bestScore=score;bestHz=b*BW;}
+  }
+  if(bestHz>0) fundHz=bestHz;
+}
+
 /* ── Harmonic resonance score ────────────────────────────────
-   For a dot at frequency hz, given the current dominant domHz,
-   returns 0–1 indicating how close hz is to any harmonic of domHz.
-   Based on the integer harmonic series: domHz × n (n = 1..6).
-   Tolerance is proportional (each harmonic band ~10% wide).
-   Sub-harmonics are excluded — bird syrinx only generates upward
-   overtones.                                                   */
+   Uses HPS-detected fundamental (not raw loudest bin) so the
+   harmonic series is lit correctly even when the vocal tract
+   suppresses the fundamental relative to its overtones.       */
 function harmonicScore(hz, domHz){
   if(!domHz||!hz) return 0;
   const r=hz/domHz;
   let best=0;
   for(let n=1;n<=6;n++){
-    const dev=Math.abs(r-n)/n; // deviation as fraction of harmonic
-    const s=Math.max(0,1-dev*9)*(1/Math.sqrt(n)); // higher harmonics weaker
+    const dev=Math.abs(r-n)/n;
+    const s=Math.max(0,1-dev*9)*(1/Math.sqrt(n));
     if(s>best) best=s;
   }
-  return Math.min(1, best); // n=1 (fundamental) scores 1.0
+  return Math.min(1, best);
 }
 
 /* ── Render loop ─────────────────────────────────────────── */
@@ -816,7 +840,7 @@ function animate(){
     const decay=Math.pow(1-tL,1.15);
 
     /* Harmonic relationship to the current dominant frequency */
-    const hScore=harmonicScore(p.hz, lastDomHz);
+    const hScore=harmonicScore(p.hz, fundHz);
 
     let bf, sz;
     if(i===activeIdx){
