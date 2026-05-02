@@ -64,11 +64,11 @@ Eight species chosen to cover a wide range of singing strategies.
 
 **Blackbird** (1.8 to 5.5 kHz). One of the most musical voices in the British countryside. Sings in long unhurried phrases with a rich fluted tone. Its path through frequency space sweeps slowly, leaving gentle arcs.
 
-**Nightingale** (1.0 to 9.0 kHz). Covers more frequency range than almost any other European bird. Famous for singing at night. Its trills and rapid crescendos create vertical zigzag patterns in the scene, the line jumping through nearly three octaves.
+**Nightingale** (1.0 to 9.0 kHz). Covers more frequency range than almost any other European bird. Famous for singing at night. Its trills and rapid crescendos create vertical zigzag patterns in the scene, the line jumping through nearly three octaves. The synthesizer cycles through four phrase types drawn from its actual repertoire: slow fluted sweeps through the low register, rapid high-frequency trills, crescendo bursts that climb across two octaves, and the abrupt staccato stabs in the upper range that the nightingale is known for.
 
 **Robin** (2.9 to 7.3 kHz). The thin high melancholy song of winter mornings. Short descending slurs, each one a small falling arc.
 
-**Wren** (3.1 to 8.5 kHz). Astonishing volume for such a small bird. Sings in dense rapid bursts so fast the line barely has time to move before the next note arrives. Creates tight clustered patches in the upper frequencies.
+**Wren** (3.1 to 8.5 kHz). Astonishing volume for such a small bird. Sings in dense rapid bursts so fast the line barely has time to move before the next note arrives. Creates tight clustered patches in the upper frequencies. Random timing jitter is applied to each note within a burst so they never fall on a mechanical grid. A vibrato tail at the end of each phrase catches the trembling quality of a wren holding the last note of a run.
 
 **Song Thrush** (1.5 to 8.0 kHz). Famously repeats each phrase two or three times before moving on. You can see this in the visualization as the line revisiting the same position.
 
@@ -76,12 +76,16 @@ Eight species chosen to cover a wide range of singing strategies.
 
 **Skylark** (2.0 to 5.0 kHz). Sings continuously for minutes without pause, hovering high in the air. The scene fills steadily with an almost unbroken ribbon of points.
 
-**Goldfinch** (2.0 to 7.0 kHz). Liquid and chattering, with sudden upward sweeps. The line climbs fast.
+**Goldfinch** (2.0 to 7.0 kHz). Liquid and chattering, with sudden upward sweeps. The line climbs fast. A 14 Hz vibrato is applied to each note, faster than most birds, which produces the liquid trembling quality that makes the goldfinch immediately recognizable even at a distance.
 
 
 ## Real audio
 
-The visualizer first fetches a real field recording from Xeno-canto, a database of hundreds of thousands of licensed bird recordings contributed by ornithologists around the world. Recordings are filtered to quality grade A and under 40 seconds. If the fetch fails or times out, a synthesizer takes over built on the Web Audio API, using the documented frequency ranges, call rhythms and harmonic structure of each species.
+The visualizer first fetches a real field recording from Xeno-canto, a database of hundreds of thousands of licensed bird recordings contributed by ornithologists around the world. Recordings are filtered to quality grade A and under 40 seconds. If the fetch fails or times out, a synthesizer takes over.
+
+The synthesizer is not a simple tone generator. Every note passes through a resonant bandpass filter tuned to that note's own frequency. This is the same principle behind how a bird's syrinx shapes its voice: the vocal tract does not produce all frequencies equally, it resonates most strongly at the frequency being sung and suppresses others. A second oscillator, tuned about six cents sharp, mixes in at low volume behind the main tone. That slight detuning is the wavering you hear in any real singing voice, the natural imprecision that separates a living sound from a pure sine wave. At the start of each note, a short burst of filtered noise fires and fades within 25 milliseconds. That is the breath transient, the tiny airflow onset before the vocal cords engage, which is what gives a bird note its attack rather than just fading in from nothing.
+
+The filter Q, note duration, timing jitter, vibrato rate, and phrase rhythm are set individually for each of the eight species based on their documented vocal behavior.
 
 
 ## Microphone
