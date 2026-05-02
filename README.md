@@ -1,5 +1,12 @@
 # Bird Song Visualization in 3D
 
+<p align="center">
+  <img src="screenshots/blackbird.png" width="32%" alt="Blackbird constellation">
+  <img src="screenshots/nightingale.png" width="32%" alt="Nightingale constellation">
+  <img src="screenshots/robin.png" width="32%" alt="Robin constellation">
+</p>
+<p align="center"><em>Blackbird &nbsp;&nbsp;|&nbsp;&nbsp; Nightingale &nbsp;&nbsp;|&nbsp;&nbsp; Robin</em></p>
+
 I got obsessed with a simple question: what does a bird song actually look like?
 
 Not a waveform. Not a flat spectrogram. But the actual geometry of it, the shape a melody makes as it moves through frequency space over time. So I built this.
